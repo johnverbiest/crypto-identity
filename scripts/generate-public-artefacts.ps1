@@ -147,22 +147,27 @@ if ($activeSubkeys.Count -eq 0) {
 } else {
     echo "Found $($activeSubkeys.Count) active authentication subkey(s)"
     
-    # Read existing SSH keys and filter out removed subkeys
+    # Read existing SSH keys: filter out removed subkeys, preserve non-GPG lines verbatim
     $existingKeys = @{}
+    $preservedLines = @()
     if (Test-Path $outputPath) {
         Get-Content $outputPath | ForEach-Object {
-            if ($_ -match 'openpgp:0x([A-F0-9]{8})') {
+            $line = $_
+            if ($line -match 'openpgp:0x([A-F0-9]{8})') {
                 $shortKeyId = $matches[1]
                 if ($activeSubkeys.ContainsKey($shortKeyId)) {
-                    $existingKeys[$shortKeyId] = $_
+                    $existingKeys[$shortKeyId] = $line
                     echo "Keeping existing SSH key for subkey 0x$shortKeyId"
                 } else {
                     echo "Removing SSH key for inactive subkey 0x$shortKeyId"
                 }
+            } elseif ($line.Trim().Length -gt 0) {
+                $preservedLines += $line
+                echo "Preserving non-GPG SSH key line: $($line.Substring(0, [Math]::Min(60, $line.Length)))..."
             }
         }
     }
-    
+
     # Export missing subkeys
     $finalKeys = @()
     foreach ($shortKeyId in $activeSubkeys.Keys) {
@@ -177,6 +182,9 @@ if ($activeSubkeys.Count -eq 0) {
             }
         }
     }
+
+    # Append preserved non-GPG lines after the GPG-managed keys
+    $finalKeys += $preservedLines
     
     # Write all keys to file
     if ($finalKeys.Count -gt 0) {
